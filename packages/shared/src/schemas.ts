@@ -5,8 +5,9 @@ import { BORNES } from './tarifs';
 const entier = (bornes: { min: number; max: number }, unite: string) =>
   z.number({ error: 'Indiquez un nombre.' }).int('Indiquez un nombre entier.')
     .min(bornes.min, `Minimum ${bornes.min} ${unite}.`).max(bornes.max, `Maximum ${bornes.max} ${unite}.`);
+/** Une seule ligne : espaces et caractères de contrôle deviennent un espace simple. */
 const texte = (max: number, message: string) =>
-  z.string({ error: message }).trim().min(1, message).max(max, `${max} caractères au maximum.`);
+  z.string({ error: message }).overwrite((s) => s.replace(/[\s\p{Cc}]+/gu, ' ').trim()).min(1, message).max(max, `${max} caractères au maximum.`);
 
 const logementPlusDeDeuxAns = z.boolean();
 
@@ -44,7 +45,7 @@ export type NouvelleDemande = z.infer<typeof nouvelleDemandeSchema>;
 export const UNITES = ['m²', 'ml', 'forfait', 'u', 'h'] as const;
 export const ligneSchema = z.object({
   libelle: texte(200, 'Indiquez un libellé.'),
-  quantite: z.number({ error: 'Indiquez une quantité.' }).positive('La quantité doit être supérieure à zéro.')
+  quantite: z.number({ error: 'Indiquez une quantité.' }).min(0.01, 'La quantité doit être supérieure à zéro.')
     .max(10_000, 'Maximum 10 000.')
     .refine((q) => Math.abs(q * 100 - Math.round(q * 100)) < 1e-6, 'Deux décimales au maximum.'),
   unite: z.enum(UNITES),
@@ -57,7 +58,10 @@ export const modificationSchema = z.object({
   lignes: z.array(ligneSchema).min(1, 'Gardez au moins une ligne.').max(30, '30 lignes au maximum.'),
   remise: z.number({ error: 'Indiquez une remise.' }).int('Indiquez un nombre entier.').min(0, 'Minimum 0 %.').max(30, 'Maximum 30 %.'),
   validiteJours: z.number({ error: 'Indiquez une durée.' }).int('Indiquez un nombre entier.').min(1, 'Minimum 1 jour.').max(90, 'Maximum 90 jours.'),
+  revision: z.number().int().min(0),
 });
+/** « revision » : numéro de la dernière sauvegarde affichée, pour refuser d'agir sur un contenu dépassé. */
+export const envoiSchema = modificationSchema.pick({ revision: true });
 export type Modification = z.infer<typeof modificationSchema>;
 
 export const acceptationSchema = z.object({
@@ -68,7 +72,7 @@ export const acceptationSchema = z.object({
 export type Acceptation = z.infer<typeof acceptationSchema>;
 
 export const refusSchema = z.object({
-  motif: z.string().trim().max(500, '500 caractères au maximum.').default(''),
+  motif: z.string().overwrite((s) => s.replace(/[^\P{Cc}\n]/gu, '').trim()).max(500, '500 caractères au maximum.').default(''),
   version: z.number().int().positive(),
 });
 export type Refus = z.infer<typeof refusSchema>;
@@ -97,7 +101,7 @@ export const evenementSchema = z.object({
 export type Evenement = z.infer<typeof evenementSchema>;
 
 export const devisDetailSchema = devisCommunSchema.extend({
-  id: z.uuid(), validiteJours: z.number().int(), jeton: z.string().nullable(), motifRefus: z.string().nullable(),
+  id: z.uuid(), revision: z.number().int(), validiteJours: z.number().int(), jeton: z.string().nullable(), motifRefus: z.string().nullable(),
   evenements: z.array(evenementSchema),
 });
 export type DevisDetail = z.infer<typeof devisDetailSchema>;
@@ -121,7 +125,7 @@ export const vueClientSchema = z.discriminatedUnion('enRevision', [
 export type VueClient = z.infer<typeof vueClientSchema>;
 
 export const codeErreurSchema = z.enum([
-  'ESPACE_ABSENT', 'ESPACE_EXPIRE', 'INTROUVABLE', 'STATUT_INVALIDE', 'VERSION_PERIMEE', 'DEJA_REPONDU', 'DEVIS_EXPIRE',
+  'ESPACE_ABSENT', 'ESPACE_EXPIRE', 'INTROUVABLE', 'STATUT_INVALIDE', 'VERSION_PERIMEE', 'DEVIS_MODIFIE', 'DEJA_REPONDU', 'DEVIS_EXPIRE',
   'VALIDATION', 'LIMITE_DEVIS', 'TROP_DE_REQUETES', 'DEMO_COMPLETE', 'INTERNE',
 ]);
 export type CodeErreur = z.infer<typeof codeErreurSchema>;

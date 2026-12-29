@@ -73,7 +73,7 @@ describe('validation', () => {
     expect(ligneSchema.safeParse({ ...ligne, quantite: 1.15 }).success).toBe(true);
   });
   it('borne la remise et le nombre de lignes', () => {
-    const m = { lignes: [ligne], remise: 30, validiteJours: 30 };
+    const m = { lignes: [ligne], remise: 30, validiteJours: 30, revision: 0 };
     expect(modificationSchema.safeParse(m).success).toBe(true);
     expect(modificationSchema.safeParse({ ...m, remise: 31 }).success).toBe(false);
     expect(modificationSchema.safeParse({ ...m, lignes: [] }).success).toBe(false);

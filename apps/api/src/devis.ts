@@ -9,10 +9,11 @@ import { ErreurApi } from './erreurs';
 
 export const DEVIS_MAX = 50;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const JETON = /^[\w-]{32}$/;
 type Db = Pool | PoolClient;
 
 interface DevisRow {
-  id: string; numero: string; version: number; statut: Statut; jeton: string | null; client_nom: string; client_email: string;
+  id: string; numero: string; version: number; revision: number; statut: Statut; jeton: string | null; client_nom: string; client_email: string;
   prestation: Prestation; remise: number; tva: number; validite_jours: number; cree_le: Date; envoye_le: Date | null;
   expire_le: Date | null; repondu_le: Date | null; signataire: string | null; motif_refus: string | null;
 }
@@ -38,7 +39,7 @@ async function detail(db: Db, d: DevisRow, maintenant: Date): Promise<DevisDetai
   const lignes = await lireLignes(db, d.id);
   const { rows } = await db.query<{ type: string; detail: string; cree_le: Date }>('SELECT type, detail, cree_le FROM evenements WHERE devis_id = $1 ORDER BY id', [d.id]);
   return {
-    ...versClient(d, lignes, maintenant), id: d.id, validiteJours: d.validite_jours, jeton: d.jeton, motifRefus: d.motif_refus,
+    ...versClient(d, lignes, maintenant), id: d.id, revision: d.revision, validiteJours: d.validite_jours, jeton: d.jeton, motifRefus: d.motif_refus,
     evenements: rows.map((e) => evenementSchema.parse({ type: e.type, detail: e.detail, creeLe: e.cree_le.toISOString() })),
   };
 }
@@ -51,6 +52,7 @@ async function trouver(db: Db, espace: string, id: string, verrou = false): Prom
 }
 
 async function trouverParJeton(db: Db, jeton: string, maintenant: Date, verrou = false): Promise<DevisRow> {
+  if (!JETON.test(jeton)) throw new ErreurApi('INTROUVABLE');
   const { rows } = await db.query<DevisRow>(
     `SELECT d.* FROM devis d JOIN espaces e ON e.id = d.espace_id WHERE d.jeton = $1 AND e.expire_le > $2 ${verrou ? 'FOR UPDATE OF d' : ''}`, [jeton, maintenant]);
   if (!rows[0]) throw new ErreurApi('INTROUVABLE');
@@ -121,16 +123,18 @@ export function modifierDevis(pool: Pool, espace: string, id: string, m: Modific
   return transaction(pool, async (db) => {
     const d = await trouver(db, espace, id, true);
     if (d.statut !== 'nouveau') throw new ErreurApi('STATUT_INVALIDE');
-    await db.query('UPDATE devis SET remise = $2, validite_jours = $3 WHERE id = $1', [id, m.remise, m.validiteJours]);
+    if (d.revision !== m.revision) throw new ErreurApi('DEVIS_MODIFIE');
+    await db.query('UPDATE devis SET remise = $2, validite_jours = $3, revision = revision + 1 WHERE id = $1', [id, m.remise, m.validiteJours]);
     await ecrireLignes(db, id, m.lignes);
     return detail(db, await trouver(db, espace, id), maintenant);
   });
 }
 
-export function envoyerDevis(pool: Pool, espace: string, id: string, maintenant: Date): Promise<DevisDetail> {
+export function envoyerDevis(pool: Pool, espace: string, id: string, revision: number, maintenant: Date): Promise<DevisDetail> {
   return transaction(pool, async (db) => {
     const d = await trouver(db, espace, id, true);
     if (d.statut !== 'nouveau') throw new ErreurApi('STATUT_INVALIDE');
+    if (d.revision !== revision) throw new ErreurApi('DEVIS_MODIFIE');
     const expireLe = new Date(maintenant.getTime() + d.validite_jours * 86_400_000);
     await db.query("UPDATE devis SET statut = 'envoye', jeton = coalesce(jeton, $2), envoye_le = $3, expire_le = $4 WHERE id = $1", [id, nouveauJeton(), maintenant, expireLe]);
     await noter(db, id, 'envoi', maintenant, `Version ${d.version}`);

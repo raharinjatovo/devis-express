@@ -30,7 +30,8 @@ const creer = async (v: Visiteur): Promise<DevisDetail> => {
   return devisDetailSchema.parse(r.json);
 };
 const envoyer = async (v: Visiteur, id: string) => {
-  const devis = devisDetailSchema.parse((await v('POST', `/api/devis/${id}/envoyer`)).json);
+  const { revision } = await lire(v, id);
+  const devis = devisDetailSchema.parse((await v('POST', `/api/devis/${id}/envoyer`, { revision })).json);
   if (!devis.jeton) throw new Error('jeton absent');
   return { ...devis, jeton: devis.jeton };
 };
@@ -61,8 +62,8 @@ describe('espace de démonstration', () => {
     const [a, b] = [await nouveauVisiteur(), await nouveauVisiteur()];
     const { id } = await creer(a);
     const essais = [
-      b('GET', `/api/devis/${id}`), b('POST', `/api/devis/${id}/envoyer`), b('POST', `/api/devis/${id}/corriger`), b('GET', `/api/devis/${id}/pdf`),
-      b('PUT', `/api/devis/${id}`, { lignes: [{ libelle: 'x', quantite: 1, unite: 'u', prixUnitaireCentimes: 1 }], remise: 0, validiteJours: 30 }),
+      b('GET', `/api/devis/${id}`), b('POST', `/api/devis/${id}/envoyer`, { revision: 0 }), b('POST', `/api/devis/${id}/corriger`), b('GET', `/api/devis/${id}/pdf`),
+      b('PUT', `/api/devis/${id}`, { lignes: [{ libelle: 'x', quantite: 1, unite: 'u', prixUnitaireCentimes: 1 }], remise: 0, validiteJours: 30, revision: 0 }),
     ];
     for (const r of await Promise.all(essais)) expect(r.statut).toBe(404);
     expect((await lire(a, id)).statut).toBe('nouveau');
@@ -110,9 +111,9 @@ describe('demande', () => {
 describe('cycle du devis', () => {
   it('va de la demande à l’acceptation', async () => {
     const v = await nouveauVisiteur();
-    const { id } = await creer(v);
+    const { id, revision } = await creer(v);
     const lignes = [{ libelle: 'Travaux', quantite: 2.5, unite: 'h', prixUnitaireCentimes: 4_000 }];
-    const modifie = devisDetailSchema.parse((await v('PUT', `/api/devis/${id}`, { lignes, remise: 10, validiteJours: 15 })).json);
+    const modifie = devisDetailSchema.parse((await v('PUT', `/api/devis/${id}`, { lignes, remise: 10, validiteJours: 15, revision })).json);
     expect(modifie.totaux).toMatchObject({ brutCentimes: 10_000, htCentimes: 9_000, ttcCentimes: 9_900 });
     const { jeton, expireLe } = await envoyer(v, id);
     expect(jeton.length).toBeGreaterThanOrEqual(22);
@@ -151,10 +152,10 @@ describe('cycle du devis', () => {
   });
   it('verrouille un devis envoyé', async () => {
     const v = await nouveauVisiteur();
-    const { id, lignes } = await envoyer(v, (await creer(v)).id);
-    const r = await v('PUT', `/api/devis/${id}`, { lignes, remise: 5, validiteJours: 30 });
+    const { id, lignes, revision } = await envoyer(v, (await creer(v)).id);
+    const r = await v('PUT', `/api/devis/${id}`, { lignes, remise: 5, validiteJours: 30, revision });
     expect([r.statut, code(r.json)]).toEqual([409, 'STATUT_INVALIDE']);
-    expect((await v('POST', `/api/devis/${id}/envoyer`)).statut).toBe(409);
+    expect((await v('POST', `/api/devis/${id}/envoyer`, { revision })).statut).toBe(409);
   });
   it('corrige, masque l’ancienne version, puis garde le même lien', async () => {
     const v = await nouveauVisiteur();
@@ -179,6 +180,35 @@ describe('cycle du devis', () => {
   it.each(['pas-un-uuid', '00000000-0000-4000-8000-000000000000'])('répond 404 pour %s', async (id) => {
     const v = await nouveauVisiteur();
     expect((await v('GET', `/api/devis/${id}`)).statut).toBe(404);
+  });
+});
+
+describe('défauts trouvés en relecture', () => {
+  it('nettoie les caractères de contrôle au lieu d’échouer', async () => {
+    const v = await nouveauVisiteur();
+    const r = await v('POST', '/api/demandes', { ...demande, client: { nom: 'Camille\u0000\n  Exemple ', email: 'c@example.com' } });
+    const devis = devisDetailSchema.parse(r.json);
+    expect(devis.client.nom).toBe('Camille Exemple');
+    const { jeton } = await envoyer(v, devis.id);
+    expect((await v('POST', `/api/client/${jeton}/refuser`, { motif: 'Non\u0000\nmerci', version: 1 })).statut).toBe(200);
+    expect((await lire(v, devis.id)).motifRefus).toBe('Non\nmerci');
+    expect((await v('GET', '/api/client/%00')).statut).toBe(404);
+  });
+  it('refuse une quantité trop petite', async () => {
+    const v = await nouveauVisiteur();
+    const { id, revision } = await creer(v);
+    const lignes = [{ libelle: 'x', quantite: 1e-9, unite: 'u', prixUnitaireCentimes: 1 }];
+    expect((await v('PUT', `/api/devis/${id}`, { lignes, remise: 0, validiteJours: 30, revision })).statut).toBe(422);
+  });
+  it('n’envoie ni n’écrase un devis modifié dans un autre onglet', async () => {
+    const v = await nouveauVisiteur();
+    const { id, revision } = await creer(v);
+    const lignes = [{ libelle: 'x', quantite: 1, unite: 'u', prixUnitaireCentimes: 100 }];
+    const corps = { lignes, remise: 0, validiteJours: 30, revision };
+    expect((await v('PUT', `/api/devis/${id}`, corps)).statut).toBe(200);
+    expect(code((await v('PUT', `/api/devis/${id}`, corps)).json)).toBe('DEVIS_MODIFIE');
+    expect(code((await v('POST', `/api/devis/${id}/envoyer`, { revision })).json)).toBe('DEVIS_MODIFIE');
+    expect((await lire(v, id)).statut).toBe('nouveau');
   });
 });
 

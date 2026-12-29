@@ -17,7 +17,7 @@ small { display: block; font-size: 0.85rem; color: var(--gris); }
 input, select, textarea, button { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--encre); outline-offset: 2px; }
 main { display: block; min-height: 65vh; }
-main:focus { outline: 0; }
+main:focus, .etape:focus { outline: 0; }
 #racine { overflow-x: clip; }
 
 .evitement { position: absolute; left: 1rem; top: -4rem; z-index: 9; background: var(--papier); padding: 0.6rem 1rem; }

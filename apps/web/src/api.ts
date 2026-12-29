@@ -34,11 +34,11 @@ export const creerEspace = () =>
   (creation ??= requete(z.unknown(), 'POST', '/espaces').finally(() => { creation = null; }));
 
 /** Un nouveau visiteur reçoit son espace sans avoir à le demander. */
-async function avecEspace<S extends z.ZodType>(schema: S, methode: string, chemin: string, corps?: unknown): Promise<z.output<S>> {
+async function avecEspace<S extends z.ZodType>(schema: S, methode: string, chemin: string, corps?: unknown, codes: readonly string[] = ['ESPACE_ABSENT']): Promise<z.output<S>> {
   try {
     return await requete(schema, methode, chemin, corps);
   } catch (erreur) {
-    if (!(erreur instanceof ErreurReponse) || erreur.code !== 'ESPACE_ABSENT') throw erreur;
+    if (!(erreur instanceof ErreurReponse) || !codes.includes(erreur.code)) throw erreur;
     await creerEspace();
     return requete(schema, methode, chemin, corps);
   }
@@ -47,10 +47,10 @@ async function avecEspace<S extends z.ZodType>(schema: S, methode: string, chemi
 const id = encodeURIComponent;
 export const api = {
   tableau: () => avecEspace(tableauSchema, 'GET', '/devis'),
-  demander: (saisie: NouvelleDemande) => avecEspace(devisDetailSchema, 'POST', '/demandes', saisie),
+  demander: (saisie: NouvelleDemande) => avecEspace(devisDetailSchema, 'POST', '/demandes', saisie, ['ESPACE_ABSENT', 'ESPACE_EXPIRE']),
   devis: (devis: string) => avecEspace(devisDetailSchema, 'GET', `/devis/${id(devis)}`),
   modifier: (devis: string, saisie: Modification) => avecEspace(devisDetailSchema, 'PUT', `/devis/${id(devis)}`, saisie),
-  envoyer: (devis: string) => avecEspace(devisDetailSchema, 'POST', `/devis/${id(devis)}/envoyer`),
+  envoyer: (devis: string, revision: number) => avecEspace(devisDetailSchema, 'POST', `/devis/${id(devis)}/envoyer`, { revision }),
   corriger: (devis: string) => avecEspace(devisDetailSchema, 'POST', `/devis/${id(devis)}/corriger`),
   vueClient: (jeton: string) => requete(vueClientSchema, 'GET', `/client/${id(jeton)}`),
   ouvrir: (jeton: string) => requete(z.undefined(), 'POST', `/client/${id(jeton)}/ouverture`),

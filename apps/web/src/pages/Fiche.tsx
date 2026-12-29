@@ -1,10 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { LIBELLES_PRESTATION, UNITES, modificationSchema, totalLigne, totaliser } from '@devis/shared';
 import type { DevisDetail, Evenement, Ligne } from '@devis/shared';
 import { api, useRessource, versErreur } from '../api';
+import type { ErreurReponse } from '../api';
 import { Champ, SaisieNombre } from '../composants/Champs';
-import { Alerte, Chargement, Probleme, Statut, useTitre } from '../composants/Commun';
+import { AlerteErreur, Chargement, Probleme, Statut, useTitre } from '../composants/Commun';
 import { DocumentDevis, TableTotaux } from '../composants/Document';
 import { date, euros } from '../format';
 
@@ -27,7 +28,7 @@ export function Fiche() {
         <Statut statut={devis.statut} />
       </div>
       <div className="fiche">
-        {devis.statut === 'nouveau' ? <Edition key={devis.version} devis={devis} surMaj={remplacer} /> : <Suivi devis={devis} surMaj={remplacer} />}
+        {devis.statut === 'nouveau' ? <Edition key={devis.version} devis={devis} surMaj={remplacer} recharger={recharger} /> : <Suivi devis={devis} surMaj={remplacer} recharger={recharger} />}
         <aside className="historique">
           <h2>Historique</h2>
           <ol>{devis.evenements.map((e, i) => <li key={i}><strong>{EVENEMENTS[e.type]}</strong><span>{date(e.creeLe)}</span>{e.detail && <span>{e.detail}</span>}</li>)}</ol>
@@ -40,26 +41,29 @@ export function Fiche() {
 type LigneSaisie = Ligne & { cle: number };
 const sansCle = (l: LigneSaisie): Ligne => ({ libelle: l.libelle, quantite: l.quantite, unite: l.unite, prixUnitaireCentimes: l.prixUnitaireCentimes });
 
-function Edition({ devis, surMaj }: { devis: DevisDetail; surMaj: (d: DevisDetail) => void }) {
+interface PropsVolet { devis: DevisDetail; surMaj: (d: DevisDetail) => void; recharger: () => void }
+
+function Edition({ devis, surMaj, recharger }: PropsVolet) {
   const [lignes, setLignes] = useState<LigneSaisie[]>(() => devis.lignes.map((l, cle) => ({ ...l, cle })));
   const [prochaine, setProchaine] = useState(devis.lignes.length);
   const [remise, setRemise] = useState(devis.remise);
   const [validiteJours, setValidite] = useState(devis.validiteJours);
   const [apercu, setApercu] = useState(false);
   const [occupe, setOccupe] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [erreurApi, setErreurApi] = useState<ErreurReponse | null>(null);
   const [info, setInfo] = useState('');
 
-  const saisie = { lignes: lignes.map(sansCle), remise, validiteJours };
+  const idErreurs = useId();
+  const saisie = { lignes: lignes.map(sansCle), remise, validiteJours, revision: devis.revision };
   const lu = modificationSchema.safeParse(saisie);
   const erreurs = Object.fromEntries(lu.success ? [] : lu.error.issues.map((i) => [i.path.join('.'), i.message])) as Record<string, string>;
   const totaux = lu.success ? totaliser(lu.data.lignes, remise, devis.tva) : null;
-  const modifie = JSON.stringify(saisie) !== JSON.stringify({ lignes: devis.lignes, remise: devis.remise, validiteJours: devis.validiteJours });
+  const modifie = !lu.success || JSON.stringify([lu.data.lignes, remise, validiteJours]) !== JSON.stringify([devis.lignes, devis.remise, devis.validiteJours]);
   const changer = (cle: number, p: Partial<Ligne>) => { setInfo(''); setLignes((ls) => ls.map((l) => (l.cle === cle ? { ...l, ...p } : l))); };
 
   const executer = async (action: () => Promise<DevisDetail>, reussite: string) => {
-    setOccupe(true); setMessage(null);
-    try { surMaj(await action()); setInfo(reussite); } catch (e) { setMessage(versErreur(e).message); }
+    setOccupe(true); setErreurApi(null);
+    try { surMaj(await action()); setInfo(reussite); } catch (e) { setErreurApi(versErreur(e)); }
     setOccupe(false);
   };
   const enregistrer = () => lu.success ? api.modifier(devis.id, lu.data) : Promise.reject(new Error('Saisie invalide'));
@@ -76,16 +80,16 @@ function Edition({ devis, surMaj }: { devis: DevisDetail; surMaj: (d: DevisDetai
       <ul className="editeur">
         {lignes.map((l, i) => {
           const erreur = ['libelle', 'quantite', 'unite', 'prixUnitaireCentimes'].map((c) => erreurs[`lignes.${i}.${c}`]).find(Boolean);
-          const faux = (c: string) => Boolean(erreurs[`lignes.${i}.${c}`]);
+          const lien = (c: string) => { const faux = Boolean(erreurs[`lignes.${i}.${c}`]); return { 'aria-invalid': faux, 'aria-describedby': faux ? `${idErreurs}-${l.cle}` : undefined }; };
           return (
             <li key={l.cle}>
-              <label className="e-libelle">Prestation<textarea rows={2} maxLength={200} value={l.libelle} aria-invalid={faux('libelle')} onChange={(e) => { changer(l.cle, { libelle: e.target.value }); }} /></label>
-              <label>Quantité<SaisieNombre valeur={l.quantite} aria-invalid={faux('quantite')} surChangement={(quantite) => { changer(l.cle, { quantite }); }} /></label>
+              <label className="e-libelle">Prestation<textarea rows={2} maxLength={200} value={l.libelle} {...lien('libelle')} onChange={(e) => { changer(l.cle, { libelle: e.target.value }); }} /></label>
+              <label>Quantité<SaisieNombre valeur={l.quantite} {...lien('quantite')} surChangement={(quantite) => { changer(l.cle, { quantite }); }} /></label>
               <label>Unité<select value={l.unite} onChange={(e) => { const unite = UNITES.find((u) => u === e.target.value); if (unite) changer(l.cle, { unite }); }}>{UNITES.map((u) => <option key={u}>{u}</option>)}</select></label>
-              <label>Prix HT en €<SaisieNombre valeur={l.prixUnitaireCentimes / 100} aria-invalid={faux('prixUnitaireCentimes')} surChangement={(prix) => { changer(l.cle, { prixUnitaireCentimes: Math.round(prix * 100) }); }} /></label>
+              <label>Prix HT en €<SaisieNombre valeur={l.prixUnitaireCentimes / 100} {...lien('prixUnitaireCentimes')} surChangement={(prix) => { changer(l.cle, { prixUnitaireCentimes: Math.round(prix * 100) }); }} /></label>
               <p className="e-total"><span>Total HT</span>{erreur ? 'À corriger' : euros(totalLigne(l))}</p>
               <button type="button" className="lien" disabled={lignes.length === 1} aria-label={`Supprimer la ligne ${i + 1}`} onClick={() => { setInfo(''); setLignes(lignes.filter((x) => x.cle !== l.cle)); }}>Supprimer</button>
-              {erreur && <p className="note-erreur">{erreur}</p>}
+              {erreur && <p id={`${idErreurs}-${l.cle}`} className="note-erreur">{erreur}</p>}
             </li>
           );
         })}
@@ -98,10 +102,10 @@ function Edition({ devis, surMaj }: { devis: DevisDetail; surMaj: (d: DevisDetai
         </div>
         {totaux ? <TableTotaux totaux={totaux} remise={remise} tva={devis.tva} /> : <p className="note-erreur">Corrigez les valeurs signalées pour voir le total.</p>}
       </div>
-      {message && <Alerte>{message}</Alerte>}
+      {erreurApi && <AlerteErreur erreur={erreurApi} recharger={recharger} />}
       <p role="status" className="note-info">{info}</p>
       <p className="actions">
-        <button type="button" className="bouton" disabled={occupe || !lu.success} onClick={() => { void executer(async () => { if (modifie) await enregistrer(); return api.envoyer(devis.id); }, ''); }}>Envoyer au client</button>
+        <button type="button" className="bouton" disabled={occupe || !lu.success} onClick={() => { void executer(async () => { let { revision } = devis; if (modifie) { const enregistre = await enregistrer(); surMaj(enregistre); revision = enregistre.revision; } return api.envoyer(devis.id, revision); }, ''); }}>Envoyer au client</button>
         <button type="submit" className="bouton secondaire" disabled={occupe || !lu.success || !modifie}>Enregistrer</button>
         <button type="button" className="bouton secondaire" disabled={!lu.success} onClick={() => { setApercu(true); }}>Aperçu</button>
         {!modifie && <a href={`/api/devis/${devis.id}/pdf`} target="_blank" rel="noreferrer">Ouvrir le PDF</a>}
@@ -110,19 +114,22 @@ function Edition({ devis, surMaj }: { devis: DevisDetail; surMaj: (d: DevisDetai
   );
 }
 
-function Suivi({ devis, surMaj }: { devis: DevisDetail; surMaj: (d: DevisDetail) => void }) {
-  const [message, setMessage] = useState<string | null>(null);
+function Suivi({ devis, surMaj, recharger }: PropsVolet) {
+  const [erreurApi, setErreurApi] = useState<ErreurReponse | null>(null);
   const [copie, setCopie] = useState('');
   const [occupe, setOccupe] = useState(false);
   const lien = `${window.location.origin}/d/${devis.jeton ?? ''}`;
+  const etape = useRef<HTMLDivElement>(null);
+  // Après l'envoi, le bouton utilisé disparaît : le clavier repart de l'étape suivante.
+  useEffect(() => { if (document.activeElement === document.body) etape.current?.focus({ preventScroll: true }); }, []);
   const enAttente = devis.statut === 'envoye' || devis.statut === 'vu';
   const corriger = async () => {
-    setOccupe(true); setMessage(null);
-    try { surMaj(await api.corriger(devis.id)); } catch (e) { setMessage(versErreur(e).message); setOccupe(false); }
+    setOccupe(true); setErreurApi(null);
+    try { surMaj(await api.corriger(devis.id)); } catch (e) { setErreurApi(versErreur(e)); setOccupe(false); }
   };
   return (
     <div>
-      <div className="etape">
+      <div className="etape" ref={etape} tabIndex={-1}>
         {enAttente && <>
           <h2>Le devis est prêt pour le client</h2>
           <p>Aucun e-mail ne part de cette démonstration. Ouvrez le lien pour répondre à la place du client.</p>
@@ -133,7 +140,7 @@ function Suivi({ devis, surMaj }: { devis: DevisDetail; surMaj: (d: DevisDetail)
         {devis.statut === 'accepte' && <><h2>Accepté par {devis.signataire}</h2><p>{devis.reponduLe && `Réponse reçue le ${date(devis.reponduLe)}.`} Les travaux peuvent être planifiés.</p></>}
         {devis.statut === 'refuse' && <><h2>Refusé par le client</h2><p>{devis.motifRefus ?? 'Le client n’a pas indiqué de motif.'}</p></>}
         {devis.statut === 'expire' && <><h2>Le client n’a pas répondu à temps</h2><p>Reprenez le devis pour l’actualiser, puis renvoyez-le avec une nouvelle date.</p></>}
-        {message && <Alerte>{message}</Alerte>}
+        {erreurApi && <AlerteErreur erreur={erreurApi} recharger={recharger} />}
         <p className="actions">
           {enAttente && <a className="bouton" href={lien}>Ouvrir comme le client</a>}
           {(enAttente || devis.statut === 'expire') && <button type="button" className="bouton secondaire" disabled={occupe} onClick={() => { void corriger(); }}>Corriger le devis</button>}

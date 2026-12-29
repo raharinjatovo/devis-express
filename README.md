@@ -43,6 +43,8 @@ Trois choix à retenir :
 
 Pour comprendre le code pas à pas : [guide d'apprentissage](docs/GUIDE-TYPESCRIPT.md).
 
+Pour une mise en ligne : [guide de déploiement](docs/DEPLOIEMENT.md).
+
 ## Vérifier
 
 Il faut Node 24 et un PostgreSQL de test :
@@ -57,7 +59,7 @@ npx playwright install chromium
 npm run e2e
 ```
 
-`npm run e2e` vise l'application lancée avec Docker sur le port 8096.
+`npm run e2e` vise l'application lancée avec Docker sur le port 8096. Chaque passage crée une dizaine d'espaces, pour une limite de 60 par jour et par adresse : redémarrer l'application remet ce compteur à zéro.
 
 ## Limites
 

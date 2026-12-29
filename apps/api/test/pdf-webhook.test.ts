@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { devisDetailSchema, totaliser } from '@devis/shared';
 import type { DevisClient, Ligne } from '@devis/shared';
-import { genererPdf } from '../src/pdf';
+import { genererPdf, texteImprimable } from '../src/pdf';
 import { envoyerWebhook, signer } from '../src/webhook';
 import { demarrer } from './outils';
 
@@ -20,6 +20,9 @@ describe('PDF', () => {
     const pdf = await genererPdf(devis([{ libelle: 'Peinture', quantite: 40, unite: 'm²', prixUnitaireCentimes: 2_200 }]));
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(pages(pdf)).toBe(1);
+  });
+  it('garde les lettres d’Europe et remplace ce que la police ne sait pas écrire', () => {
+    expect(texteImprimable('Zoé Łukasz Ελένη 😀 李, 25 m²')).toBe('Zoé Łukasz Ελένη ? ?, 25 m²');
   });
   it('passe à la page suivante avec 30 lignes longues, sans page vide', async () => {
     const lignes = Array.from({ length: 30 }, () => ({ libelle: 'Préparation détaillée '.repeat(9).trim(), quantite: 1.25, unite: 'h' as const, prixUnitaireCentimes: 4_000 }));
@@ -64,7 +67,7 @@ describe('webhook', () => {
       });
       const { id } = devisDetailSchema.parse(r.json);
       const debut = Date.now();
-      expect((await v('POST', `/api/devis/${id}/envoyer`)).statut).toBe(200);
+      expect((await v('POST', `/api/devis/${id}/envoyer`, { revision: 0 })).statut).toBe(200);
       expect(Date.now() - debut).toBeLessThan(2_000);
       await expect.poll(() => recus.length).toBe(1);
       const recu = recus[0];

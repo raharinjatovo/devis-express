@@ -5,7 +5,7 @@ import type { DevisClient } from '@devis/shared';
 import { api, useRessource, versErreur } from '../api';
 import type { ErreurReponse } from '../api';
 import { Case, Champ } from '../composants/Champs';
-import { Alerte, Chargement, Probleme, useTitre } from '../composants/Commun';
+import { AlerteErreur, Chargement, Probleme, useTitre } from '../composants/Commun';
 import { DocumentDevis } from '../composants/Document';
 import { date, euros } from '../format';
 
@@ -61,7 +61,7 @@ function Reponse({ devis, jeton, surMaj, recharger }: { devis: DevisClient; jeto
   if (devis.statut === 'refuse') return <aside className="reponse" role="status"><h2>Votre refus est enregistré</h2><p>L’entreprise en est informée.</p><p className="actions"><Link to="/entreprise">Voir le tableau de l’entreprise</Link></p></aside>;
   if (devis.statut === 'expire') return <aside className="reponse"><h2>Ce devis n’est plus valable</h2><p>Demandez à l’entreprise de l’actualiser.</p><p className="actions">{pdf}</p></aside>;
 
-  const alerte = erreur && <Alerte><p>{erreur.message}</p>{(erreur.code === 'VERSION_PERIMEE' || erreur.code === 'DEJA_REPONDU') && <button type="button" className="lien" onClick={recharger}>Recharger le devis</button>}</Alerte>;
+  const alerte = erreur && <AlerteErreur erreur={erreur} recharger={recharger} />;
   return refus ? (
     <form className="reponse" onSubmit={(e) => { e.preventDefault(); void repondre(() => api.refuser(jeton, { motif, version: devis.version })); }}>
       <h2>Refuser ce devis</h2>

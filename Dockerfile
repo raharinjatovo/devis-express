@@ -17,6 +17,7 @@ COPY --from=construction /app/node_modules node_modules
 COPY --from=construction /app/package.json ./
 COPY --from=construction /app/apps/api/package.json apps/api/
 COPY --from=construction /app/apps/api/migrations apps/api/migrations
+COPY --from=construction /app/apps/api/polices apps/api/polices
 COPY --from=construction /app/apps/api/dist apps/api/dist
 COPY --from=construction /app/apps/web/dist apps/web/dist
 USER node

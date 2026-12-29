@@ -13,7 +13,7 @@ const envSchema = z.object({
 export interface Config {
   databaseUrl: string; port: number; cookieSecurise: boolean; dossierPublic: string | null; urlPublique: string;
   webhook: { url: string; secret: string } | null;
-  /** Requêtes par minute et par adresse (général, pdf), créations par heure (espaces), espaces simultanés. */
+  /** Requêtes par minute et par adresse (général, pdf), créations par jour (espaces), espaces simultanés. */
   limites: { general: number; espaces: number; pdf: number; espacesMax: number };
 }
 
@@ -24,6 +24,6 @@ export function lireConfig(env: NodeJS.ProcessEnv): Config {
     databaseUrl: e.DATABASE_URL, port: e.PORT, cookieSecurise: e.COOKIE_SECURISE === 'true',
     dossierPublic: e.DOSSIER_PUBLIC ?? null, urlPublique: e.URL_PUBLIQUE.replace(/\/$/, ''),
     webhook: e.WEBHOOK_URL ? { url: e.WEBHOOK_URL, secret: e.WEBHOOK_SECRET } : null,
-    limites: { general: 240, espaces: 20, pdf: 30, espacesMax: 2_000 },
+    limites: { general: 240, espaces: 60, pdf: 30, espacesMax: 2_000 },
   };
 }

@@ -4,7 +4,7 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Pool } from 'pg';
-import { acceptationSchema, modificationSchema, nouvelleDemandeSchema, refusSchema } from '@devis/shared';
+import { acceptationSchema, envoiSchema, modificationSchema, nouvelleDemandeSchema, refusSchema } from '@devis/shared';
 import type { DevisClient } from '@devis/shared';
 import type { Config } from './config';
 import * as devis from './devis';
@@ -38,8 +38,8 @@ export function creerApp({ pool, config, maintenant = () => new Date() }: { pool
   });
   const api = express.Router();
 
-  api.get('/sante', async (_req, res) => { await pool.query('SELECT 1'); res.json({ etat: 'ok' }); });
   api.use(limiter(config.limites.general, 60_000));
+  api.get('/sante', async (_req, res) => { await pool.query('SELECT 1'); res.json({ etat: 'ok' }); });
   api.use((_req, res, suite) => { res.set('Cache-Control', 'no-store'); suite(); });
   api.use(express.json({ limit: '64kb' }));
 
@@ -58,7 +58,7 @@ export function creerApp({ pool, config, maintenant = () => new Date() }: { pool
     res.type('application/pdf').set('Content-Disposition', `inline; filename="devis-${d.numero}.pdf"`).send(pdf);
   };
 
-  api.post('/espaces', limiter(config.limites.espaces, 3_600_000), async (_req, res) => {
+  api.post('/espaces', limiter(config.limites.espaces, DUREE_ESPACE_MS), async (_req, res) => {
     const id = await creerEspace(pool, maintenant(), config.limites.espacesMax);
     // Le cookie survit à l'espace, pour pouvoir expliquer l'expiration au visiteur.
     res.cookie(COOKIE, id, { httpOnly: true, secure: config.cookieSecurise, sameSite: 'lax', maxAge: 7 * DUREE_ESPACE_MS, path: '/' });
@@ -76,7 +76,8 @@ export function creerApp({ pool, config, maintenant = () => new Date() }: { pool
     res.json(await devis.modifierDevis(pool, await espace(req), req.params.id, saisie, maintenant()));
   });
   api.post('/devis/:id/envoyer', async (req, res) => {
-    const d = await devis.envoyerDevis(pool, await espace(req), req.params.id, maintenant());
+    const { revision } = valider(envoiSchema, req.body);
+    const d = await devis.envoyerDevis(pool, await espace(req), req.params.id, revision, maintenant());
     if (d.jeton) prevenir('devis.envoye', d, d.jeton);
     res.json(d);
   });

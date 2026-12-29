@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 
@@ -64,6 +65,35 @@ test('signale une saisie illisible sans afficher NaN', async ({ page }) => {
   await expect(page.getByText('À corriger')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Envoyer au client' })).toBeDisabled();
   await expect(page.locator('body')).not.toContainText('NaN');
+});
+
+test('n’envoie pas un prix différent de celui affiché', async ({ page, context }) => {
+  await page.goto('/entreprise');
+  await page.getByRole('link', { name: 'Omar Diallo' }).click();
+  await expect(page.getByRole('button', { name: 'Envoyer au client' })).toBeEnabled();
+  const autre = await context.newPage();
+  await autre.goto(page.url());
+  await autre.getByLabel('Remise en %').fill('20');
+  await autre.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(autre.getByText('Modifications enregistrées.')).toBeVisible();
+  await page.getByRole('button', { name: 'Envoyer au client' }).click();
+  await page.getByRole('button', { name: 'Recharger le devis' }).click();
+  await expect(page.getByLabel('Remise en %')).toHaveValue('20');
+});
+
+test('repart d’un nouvel espace quand le précédent a disparu', async ({ page, context, baseURL }) => {
+  const perdre = () => context.addCookies([{ name: 'devis_espace', value: 'espace-disparu', url: baseURL ?? '' }]);
+  await page.goto('/entreprise');
+  await page.getByRole('link', { name: 'Omar Diallo' }).click();
+  await expect(page.getByRole('button', { name: 'Envoyer au client' })).toBeEnabled();
+  await perdre();
+  await page.getByRole('button', { name: 'Envoyer au client' }).click();
+  await page.getByRole('button', { name: 'Recommencer la démonstration' }).click();
+  await expect(page.getByRole('heading', { name: 'Atelier Horizon' })).toBeVisible();
+  await page.goto('/demande');
+  await perdre();
+  await page.getByRole('button', { name: 'Envoyer ma demande' }).click();
+  await expect(page.getByRole('heading', { name: 'Votre demande est arrivée' })).toBeVisible();
 });
 
 test('explique au client que son devis est en révision', async ({ page }) => {
