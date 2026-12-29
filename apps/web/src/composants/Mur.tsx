@@ -11,7 +11,7 @@ export function Mur({ prestation, surface, abime = false }: { prestation: Presta
   const pleins = Math.floor(n / colonnes), reste = n % colonnes;
   return (
     <figure className="mur">
-      <svg viewBox={`0 0 ${colonnes} ${rangs}`} role="img" aria-label={`${n} carreaux peints sur ${colonnes * rangs}, un carreau pour un mètre carré`}>
+      <svg viewBox={`0 0 ${colonnes} ${rangs}`} preserveAspectRatio="none" role="img" aria-label={`${n} carreaux peints sur ${colonnes * rangs}, un carreau pour un mètre carré`}>
         <rect width={colonnes} height={rangs} className="mur-nu" />
         <rect width={colonnes} height={pleins} className="mur-peint" />
         <rect y={pleins} width={reste} height={1} className="mur-peint" />
