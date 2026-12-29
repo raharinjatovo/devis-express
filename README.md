@@ -2,6 +2,8 @@
 
 Le devis en ligne pour les artisans : le prospect obtient son prix, l'entreprise ajuste et envoie, le client accepte.
 
+**Essayer en ligne : https://devis.mbolatiana.com**
+
 Projet de démonstration en **TypeScript strict, sans `any`**, du formulaire à la base de données. L'entreprise « Atelier Horizon », les personnes et les prix sont fictifs.
 
 ![Page d'accueil](docs/captures/accueil.png)
