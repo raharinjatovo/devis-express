@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+.git
+.env
+.superpowers
+docs
+e2e
+test-results
+playwright-report

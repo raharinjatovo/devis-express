@@ -1,0 +1,423 @@
+{
+  "id": "DevisExpressRel1",
+  "name": "Devis Express : préparer les messages",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "devis-express",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "15209c7b-0b3b-4cbf-9c49-a1f0613ef396",
+      "name": "Recevoir un événement",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "3ce6efcb-02ea-4605-9d26-fe5a038eff63"
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": true,
+        "binaryPropertyName": "data",
+        "type": "SHA256",
+        "dataPropertyName": "signatureCalculee",
+        "encoding": "hex"
+      },
+      "id": "503f9100-895d-4fc2-ad6b-05871e604e6f",
+      "name": "Calculer la signature",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "notesInFlow": true,
+      "notes": "Choisir un identifiant « Crypto » contenant le même secret que WEBHOOK_SECRET."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "bb30b819-3b37-4340-949b-464dd0ae28e2",
+              "leftValue": "={{ $json.headers['x-devis-signature'] }}",
+              "rightValue": "={{ \"sha256=\" + $json.signatureCalculee }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "f5f1d855-34f4-4f6a-b788-be961c47766a",
+              "leftValue": "={{ Math.abs($now.toMillis() - DateTime.fromISO($json.body.emisLe ?? '1970-01-01').toMillis()) < 300000 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8daea702-0e5e-4df3-b2f3-69c2af5923e8",
+      "name": "Signature valide et récente ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"unauthorized\",\"message\":\"Signature absente, invalide ou trop ancienne.\"}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "53a836ee-7f41-4b61-ad84-434231a00d61",
+      "name": "Refuser (401)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"etat\":\"recu\"}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "0f83ae37-1251-4d01-adf1-74483f53d839",
+      "name": "Confirmer la réception",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "renameOutput": true,
+              "outputKey": "Envoyé",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cf623118-1345-428b-a346-5934c4784acd",
+                    "leftValue": "={{ $json.body.evenement }}",
+                    "rightValue": "devis.envoye",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "Accepté",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "aabae900-1683-4f64-823b-95c85a63eb3f",
+                    "leftValue": "={{ $json.body.evenement }}",
+                    "rightValue": "devis.accepte",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "Refusé",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "c5088795-f24e-4d71-b7f0-c103479b0d13",
+                    "leftValue": "={{ $json.body.evenement }}",
+                    "rightValue": "devis.refuse",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "23e48c9c-92f7-4a02-8fc4-8c78240b6384",
+      "name": "Selon l’événement",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "644ded84-3e51-4290-b9da-24328cb5961b",
+              "name": "destinataire",
+              "value": "={{ $json.body.devis.client.email }}",
+              "type": "string"
+            },
+            {
+              "id": "11b43db4-7486-4557-930e-5ab37333ff1a",
+              "name": "objet",
+              "value": "=Relance de votre devis {{ $json.body.devis.numero }}",
+              "type": "string"
+            },
+            {
+              "id": "25891125-8867-4588-abab-c985bc6de80a",
+              "name": "message",
+              "value": "=Bonjour {{ $json.body.devis.client.nom }},\n\nAvez-vous pu lire votre devis {{ $json.body.devis.numero }} ? Il reste valable jusqu’au {{ DateTime.fromISO($json.body.devis.expireLe).setZone(\"Europe/Paris\").setLocale(\"fr\").toFormat(\"d MMMM yyyy\") }}.\n\n{{ $json.body.devis.lien }}",
+              "type": "string"
+            },
+            {
+              "id": "15935eb9-99f3-4ee6-ab00-0d9815d3b3af",
+              "name": "aEnvoyerLe",
+              "value": "={{ DateTime.fromISO($json.body.emisLe).plus({ days: 3 }).toISO() }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "ae4026fe-5da1-4d79-87b3-05f8a7f706e4",
+      "name": "Préparer la relance",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1120,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f602058c-ff65-4545-943f-cbf0157aff99",
+              "name": "destinataire",
+              "value": "={{ $json.body.devis.client.email }}",
+              "type": "string"
+            },
+            {
+              "id": "f4e599c5-de51-4009-be76-be628c3fae63",
+              "name": "objet",
+              "value": "=Votre accord pour le devis {{ $json.body.devis.numero }}",
+              "type": "string"
+            },
+            {
+              "id": "02a5fd1f-342b-456e-8a39-06c6d5e6faf1",
+              "name": "message",
+              "value": "=Bonjour {{ $json.body.devis.client.nom }},\n\nNous avons bien reçu votre accord. Nous vous contactons pour fixer la date des travaux.",
+              "type": "string"
+            },
+            {
+              "id": "de120d7a-8793-47dc-a8b2-9ebc10402005",
+              "name": "aEnvoyerLe",
+              "value": "={{ $json.body.emisLe }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "258a8733-16ce-480c-9da1-09b0e1e72252",
+      "name": "Préparer le remerciement",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1120,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bd26aa6d-1e49-4b22-9484-313151a3635e",
+              "name": "destinataire",
+              "value": "equipe@example.com",
+              "type": "string"
+            },
+            {
+              "id": "9519987d-aaa1-4a97-8862-87da7f8de6d1",
+              "name": "objet",
+              "value": "=Devis {{ $json.body.devis.numero }} refusé",
+              "type": "string"
+            },
+            {
+              "id": "aa525fcd-df9f-47df-be31-b67a26d48f44",
+              "name": "message",
+              "value": "={{ $json.body.devis.client.nom }} a refusé le devis {{ $json.body.devis.numero }}. Le motif est visible dans l’application.",
+              "type": "string"
+            },
+            {
+              "id": "6a5fbbc3-8853-4f05-bc7e-38fd8f43e23b",
+              "name": "aEnvoyerLe",
+              "value": "={{ $json.body.emisLe }}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "id": "5a824bee-e707-4dab-9316-c19399029e44",
+      "name": "Préparer la note interne",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1120,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Recevoir un événement": {
+      "main": [
+        [
+          {
+            "node": "Calculer la signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculer la signature": {
+      "main": [
+        [
+          {
+            "node": "Signature valide et récente ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valide et récente ?": {
+      "main": [
+        [
+          {
+            "node": "Confirmer la réception",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Refuser (401)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmer la réception": {
+      "main": [
+        [
+          {
+            "node": "Selon l’événement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Selon l’événement": {
+      "main": [
+        [
+          {
+            "node": "Préparer la relance",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Préparer le remerciement",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Préparer la note interne",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  }
+}

@@ -1,0 +1,42 @@
+name: devis-express
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: devis
+      POSTGRES_DB: devis
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Copiez .env.example en .env et choisissez un mot de passe}
+    volumes: ["db_data:/var/lib/postgresql/data"]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U devis -d devis"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    image: devis-express-app
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://devis:${DB_PASSWORD}@db:5432/devis
+      COOKIE_SECURISE: ${COOKIE_SECURISE:-true}
+      URL_PUBLIQUE: ${URL_PUBLIQUE:-http://localhost:8096}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+    ports: ["127.0.0.1:${PORT_LOCAL:-8096}:3000"]
+    mem_limit: 256m
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+
+volumes:
+  db_data:
