@@ -16,9 +16,12 @@ export const texteImprimable = (texte: string) =>
   Array.from(texte.normalize('NFC'), (c) => (CONNUS.has(c.codePointAt(0) ?? 0) ? c : '?')).join('');
 // L'espace fine d'Intl est remplacée par une espace ordinaire.
 const propre = (texte: string) => texte.replace(/[\u202F\u00A0]/g, ' ');
-const euros = (centimes: number) => propre(new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(centimes / 100));
-const nombre = (n: number) => propre(new Intl.NumberFormat('fr-FR').format(n));
-const date = (iso: string) => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'Europe/Paris' }).format(new Date(iso));
+const formatEuros = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+const formatNombre = new Intl.NumberFormat('fr-FR');
+const formatDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'Europe/Paris' });
+const euros = (centimes: number) => propre(formatEuros.format(centimes / 100));
+const nombre = (n: number) => propre(formatNombre.format(n));
+const date = (iso: string) => formatDate.format(new Date(iso));
 const COLONNES = { libelle: 250, quantite: 70, prix: 85, total: 94 };
 
 export function genererPdf(devis: DevisClient): Promise<Buffer> {
